@@ -3155,6 +3155,68 @@
     const box = document.getElementById("roomStatusBox");
     if (box) box.textContent = msg;
   }
+let activeRoomCode = "";
+let roomSyncTimer = null;
+
+function stopRoomSync() {
+  if (roomSyncTimer) {
+    clearInterval(roomSyncTimer);
+    roomSyncTimer = null;
+  }
+}
+
+const NICK_KEY = "helivac3d_nickname";
+const nickSprites = new Map();
+function getPlayerNickname(fallbackId = "") {
+  const inp = document.getElementById("playerNickInput");
+  const typed = (inp && inp.value ? inp.value : "").trim().slice(0, 16);
+  if (typed) { localStorage.setItem(NICK_KEY, typed); return typed; }
+  const saved = (localStorage.getItem(NICK_KEY) || "").trim();
+  if (saved) { if (inp && !inp.value) inp.value = saved; return saved; }
+  return fallbackId ? `Piloto_${fallbackId.slice(-4)}` : "Piloto";
+}
+function makeNickTexture(text) {
+  const c = document.createElement("canvas"); c.width = 512; c.height = 128;
+  const g = c.getContext("2d");
+  g.fillStyle = "rgba(6,12,24,0.72)"; g.fillRect(48, 22, 416, 84);
+  g.font = "700 42px system-ui,sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+  g.fillStyle = "#fff"; g.fillText(String(text || "Piloto").slice(0, 16), 256, 66);
+  const t = new THREE.CanvasTexture(c); t.needsUpdate = true; return t;
+}
+function setHelicopterNickname(pid, heliObj, nick, sceneRef) {
+  if (!heliObj || !sceneRef || typeof THREE === "undefined") return;
+  let sp = nickSprites.get(pid);
+  if (!sp) {
+    sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: makeNickTexture(nick), transparent: true, depthTest: false }));
+    sp.scale.set(14, 3.5, 1); sceneRef.add(sp); nickSprites.set(pid, sp);
+  } else if (sp.userData.nick !== nick) {
+    if (sp.material.map) sp.material.map.dispose();
+    sp.material.map = makeNickTexture(nick); sp.material.needsUpdate = true;
+  }
+  sp.userData.nick = nick;
+  sp.position.set(heliObj.position.x, heliObj.position.y + 6.5, heliObj.position.z);
+}
+function startRoomSync(code) {
+  stopRoomSync();
+  activeRoomCode = code;
+
+  const poll = async () => {
+    if (!activeRoomCode) return;
+    try {
+      const res = await fetch(`${DB_URL}/rooms/${activeRoomCode}/players.json`);
+      if (!res.ok) return;
+      const players = await res.json();
+      const count = players ? Object.keys(players).length : 0;
+      const el =
+        document.getElementById("roomCount") ||
+        document.querySelector("[data-room-count]");
+      if (el) el.textContent = `${count}/4`;
+    } catch (_) {}
+  };
+
+  poll();
+  roomSyncTimer = setInterval(poll, 1800);
+}
 
   async function createRoom() {
     if (!DB_URL.startsWith("https://") || DB_URL.includes("TU_URL")) {
@@ -3194,12 +3256,15 @@
       const idKey = "helivac3d_player_id";
 let id = localStorage.getItem(idKey);
 if (!id) { id = "p_" + Math.random().toString(36).slice(2, 6); localStorage.setItem(idKey, id); }
+      const nick = getPlayerNickname(id);
       await fetch(`${DB_URL}/rooms/${code}/players/${id}.json`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ joinedAt: Date.now() })
+        body: JSON.stringify({ nick, hp: 150, joinedAt: Date.now() })
+
       });
       setStatus("Unido a la sala " + code);
+      if (typeof startRoomSync === "function") startRoomSync(code);
     } catch (e) {
       setStatus("Error de red al unirte.");
     }
