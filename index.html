@@ -3191,7 +3191,9 @@
         setStatus("No existe la sala " + code + ".");
         return;
       }
-      const id = "p_" + Math.random().toString(36).slice(2, 6);
+      const idKey = "helivac3d_player_id";
+let id = localStorage.getItem(idKey);
+if (!id) { id = "p_" + Math.random().toString(36).slice(2, 6); localStorage.setItem(idKey, id); }
       await fetch(`${DB_URL}/rooms/${code}/players/${id}.json`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
